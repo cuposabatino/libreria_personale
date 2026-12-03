@@ -1,8 +1,7 @@
+import 'journal/journal_screen.dart';
 import 'lists/lists_screen.dart';
 import 'library/library_screen.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
-import '../providers/journal_provider.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,19 +15,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    
-    final journal = context.watch<JournalProvider>();
-
     final screens = [
       const LibraryScreen(),
       const ListsScreen(),
-      _PlaceholderTab(
-        icon: Icons.edit_note_rounded,
-        title: 'Diario e Note',
-        subtitle:
-            '${journal.sessions.length} sessioni • ${journal.allEntries.length} note/citazioni',
-      ),
-      _PlaceholderTab(
+      const JournalScreen(),
+      const _PlaceholderTab(
         icon: Icons.bar_chart_rounded,
         title: 'Statistiche',
         subtitle: 'Qui inseriremo i grafici fl_chart e gli obiettivi annuali',
