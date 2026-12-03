@@ -1,3 +1,4 @@
+import 'stats/stats_screen.dart';
 import 'journal/journal_screen.dart';
 import 'lists/lists_screen.dart';
 import 'library/library_screen.dart';
@@ -19,11 +20,7 @@ class _HomeScreenState extends State<HomeScreen> {
       const LibraryScreen(),
       const ListsScreen(),
       const JournalScreen(),
-      const _PlaceholderTab(
-        icon: Icons.bar_chart_rounded,
-        title: 'Statistiche',
-        subtitle: 'Qui inseriremo i grafici fl_chart e gli obiettivi annuali',
-      ),
+      const StatsScreen(),
     ];
 
     return Scaffold(
@@ -63,42 +60,3 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _PlaceholderTab extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _PlaceholderTab({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 64, color: theme.colorScheme.primary),
-              const SizedBox(height: 16),
-              Text(title, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

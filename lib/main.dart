@@ -1,3 +1,4 @@
+import 'providers/stats_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'database/seed_data.dart';
@@ -13,6 +14,7 @@ Future<void> main() async {
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider(create: (_) => StatsProvider()..loadStats()),
         ChangeNotifierProvider(create: (_) => LibraryProvider()..loadAll()),
         ChangeNotifierProvider(create: (_) => ListsProvider()..loadLists()),
         ChangeNotifierProvider(create: (_) => JournalProvider()..loadAll()),
