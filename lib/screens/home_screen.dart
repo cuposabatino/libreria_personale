@@ -1,10 +1,8 @@
-
+import 'lists/lists_screen.dart';
 import 'library/library_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../providers/journal_provider.dart';
-import '../providers/library_provider.dart';
-import '../providers/lists_provider.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,17 +16,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryProvider>();
-    final lists = context.watch<ListsProvider>();
+    
     final journal = context.watch<JournalProvider>();
 
     final screens = [
       const LibraryScreen(),
-      _PlaceholderTab(
-        icon: Icons.bookmarks_rounded,
-        title: 'Liste di lettura',
-        subtitle: '${lists.lists.length} liste salvate',
-      ),
+      const ListsScreen(),
       _PlaceholderTab(
         icon: Icons.edit_note_rounded,
         title: 'Diario e Note',
