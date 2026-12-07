@@ -21,6 +21,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     super.dispose();
   }
 
+  void _showFeedbackSnackBar(String? message) {
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
@@ -153,11 +165,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.push(
+        onPressed: () async {
+          final message = await Navigator.push<String>(
             context,
             MaterialPageRoute(builder: (_) => const ItemFormScreen()),
           );
+          _showFeedbackSnackBar(message);
         },
         icon: const Icon(Icons.add_rounded),
         label: const Text('Aggiungi'),
@@ -214,14 +227,24 @@ class _ReadingItemCard extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () {
+        onTap: () async {
           if (item.id == null) return;
-          Navigator.push(
+          final message = await Navigator.push<String>(
             context,
             MaterialPageRoute(
               builder: (_) => ItemDetailScreen(itemId: item.id!),
             ),
           );
+          if (message != null && context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(message),
+                  duration: const Duration(seconds: 5),
+                ),
+              );
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(14),

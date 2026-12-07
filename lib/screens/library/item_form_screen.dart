@@ -115,7 +115,14 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       await library.addItem(item);
     }
 
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.pop(
+        context,
+        _isEditing
+            ? 'Contenuto "${item.title}" modificato'
+            : 'Contenuto "${item.title}" aggiunto alla libreria',
+      );
+    }
   }
 
   Future<void> _quickAddAuthor() async {

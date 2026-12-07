@@ -54,7 +54,7 @@ class ItemDetailScreen extends StatelessWidget {
     if (confirmed == true) {
       await libraryProvider.deleteItem(item.id!);
       await journalProvider.loadAll();
-      navigator.pop();
+      navigator.pop('Contenuto "${item.title}" eliminato dalla libreria');
     }
   }
 
@@ -237,15 +237,26 @@ class ItemDetailScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Modifica',
             icon: const Icon(Icons.edit_outlined),
-            onPressed: () {
-              Navigator.push(
+            onPressed: () async {
+              final message = await Navigator.push<String>(
                 context,
                 MaterialPageRoute(
                   builder: (_) => ItemFormScreen(itemToEdit: item),
                 ),
               );
+              if (message != null && context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(message),
+                      duration: const Duration(seconds: 5),
+                    ),
+                  );
+              }
             },
           ),
+          
           IconButton(
             tooltip: 'Elimina',
             icon: const Icon(Icons.delete_outline_rounded),
