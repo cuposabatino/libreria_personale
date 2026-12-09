@@ -1,7 +1,10 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import '../../models/reading_item.dart';
+import '../../providers/library_provider.dart';
 import '../../providers/stats_provider.dart';
+import '../library/item_detail_screen.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key});
@@ -38,6 +41,15 @@ class _StatsScreenState extends State<StatsScreen> {
     final hours = totalMinutes ~/ 60;
     final mins = totalMinutes % 60;
     return mins == 0 ? '${hours}h' : '${hours}h ${mins}m';
+  }
+
+  String _shortAuthorLabel(String fullName) {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.length <= 1) {
+      return fullName.length > 10 ? '${fullName.substring(0, 9)}…' : fullName;
+    }
+    final surname = parts.last;
+    return surname.length > 10 ? '${surname.substring(0, 9)}…' : surname;
   }
 
   Future<void> _showGoalDialog(StatsProvider provider) async {
@@ -115,9 +127,15 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   Widget build(BuildContext context) {
     final stats = context.watch<StatsProvider>();
+    final library = context.watch<LibraryProvider>();
     final theme = Theme.of(context);
     final currentYear = DateTime.now().year;
-    final availableYears = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
+    final availableYears = [
+      currentYear - 2,
+      currentYear - 1,
+      currentYear,
+      currentYear + 1,
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -157,7 +175,9 @@ class _StatsScreenState extends State<StatsScreen> {
                                 value: y,
                                 child: Text(
                                   '$y',
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             )
@@ -188,6 +208,14 @@ class _StatsScreenState extends State<StatsScreen> {
 
                   // Ripartizione per categoria
                   _buildCategoryBreakdown(context, stats),
+                  const SizedBox(height: 20),
+
+                  // 1. Box: Autori più presenti nella libreria
+                  _buildTopAuthorsCard(context, library.allItems),
+                  const SizedBox(height: 20),
+
+                  // 2. Box: Contenuti con valutazione più alta
+                  _buildTopRatedCard(context, library.allItems),
                 ],
               ),
             ),
@@ -430,9 +458,8 @@ class _StatsScreenState extends State<StatsScreen> {
       'Abbandonato': Colors.redAccent,
     };
 
-    final entries = stats.statusCounts.entries
-        .where((e) => e.value > 0)
-        .toList();
+    final entries =
+        stats.statusCounts.entries.where((e) => e.value > 0).toList();
 
     return Card(
       margin: EdgeInsets.zero,
@@ -584,6 +611,391 @@ class _StatsScreenState extends State<StatsScreen> {
                   ),
                 );
               }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =========================================================
+  // 1. AUTORI PIÙ PRESENTI NELLA LIBRERIA
+  // =========================================================
+
+  Widget _buildTopAuthorsCard(BuildContext context, List<ReadingItem> items) {
+    final theme = Theme.of(context);
+    final counts = <String, int>{};
+
+    for (final item in items) {
+      final author = item.authorName?.trim();
+      if (author != null && author.isNotEmpty) {
+        counts[author] = (counts[author] ?? 0) + 1;
+      }
+    }
+
+    final sortedAuthors = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final topAuthors = sortedAuthors.take(5).toList();
+
+    final maxCount = topAuthors.isEmpty
+        ? 5.0
+        : (topAuthors.first.value + 1).toDouble();
+
+    final palette = [
+      theme.colorScheme.primary,
+      Colors.indigo,
+      Colors.teal,
+      Colors.deepPurple,
+      Colors.blueGrey,
+    ];
+
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.person_search_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Autori più presenti in libreria',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (topAuthors.isEmpty)
+              const Text('Nessun autore associato ai contenuti.')
+            else ...[
+              SizedBox(
+                height: 185,
+                child: BarChart(
+                  BarChartData(
+                    maxY: maxCount,
+                    gridData: const FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: 1,
+                    ),
+                    borderData: FlBorderData(show: false),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: 1,
+                          getTitlesWidget: (value, meta) {
+                            if (value % 1 != 0) return const SizedBox.shrink();
+                            return Text(
+                              value.toInt().toString(),
+                              style: theme.textTheme.labelSmall,
+                            );
+                          },
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          getTitlesWidget: (value, meta) {
+                            final idx = value.toInt();
+                            if (idx < 0 || idx >= topAuthors.length) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                _shortAuthorLabel(topAuthors[idx].key),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barGroups: List.generate(topAuthors.length, (index) {
+                      return BarChartGroupData(
+                        x: index,
+                        barRods: [
+                          BarChartRodData(
+                            toY: topAuthors[index].value.toDouble(),
+                            width: 24,
+                            color: palette[index % palette.length],
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ...List.generate(topAuthors.length, (index) {
+                final entry = topAuthors[index];
+                final color = palette[index % palette.length];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 22,
+                        height: 22,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${index + 1}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          entry.key,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        entry.value == 1 ? '1 opera' : '${entry.value} opere',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =========================================================
+  // 2. CONTENUTI CON VALUTAZIONE PIÙ ALTA
+  // =========================================================
+
+  Widget _buildTopRatedCard(BuildContext context, List<ReadingItem> items) {
+    final theme = Theme.of(context);
+    final ratedItems = items.where((i) => i.rating > 0).toList()
+      ..sort((a, b) {
+        final cmp = b.rating.compareTo(a.rating);
+        if (cmp != 0) return cmp;
+        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      });
+
+    final topRated = ratedItems.take(5).toList();
+
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.emoji_events_outlined, color: Colors.amber),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Contenuti con valutazione più alta',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (topRated.isEmpty)
+              const Text('Nessun contenuto valutato finora.')
+            else ...[
+              SizedBox(
+                height: 175,
+                child: BarChart(
+                  BarChartData(
+                    maxY: 5.0,
+                    minY: 0,
+                    gridData: const FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: 1,
+                    ),
+                    borderData: FlBorderData(show: false),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: 1,
+                          getTitlesWidget: (value, meta) => Text(
+                            '${value.toInt()}★',
+                            style: theme.textTheme.labelSmall,
+                          ),
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 26,
+                          getTitlesWidget: (value, meta) {
+                            final idx = value.toInt();
+                            if (idx < 0 || idx >= topRated.length) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                '#${idx + 1}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barGroups: List.generate(topRated.length, (index) {
+                      return BarChartGroupData(
+                        x: index,
+                        barRods: [
+                          BarChartRodData(
+                            toY: topRated[index].rating,
+                            width: 24,
+                            color: Colors.amber.shade700,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ...List.generate(topRated.length, (index) {
+                final item = topRated[index];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: item.id == null
+                      ? null
+                      : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ItemDetailScreen(itemId: item.id!),
+                            ),
+                          );
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 24,
+                          height: 24,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '#${index + 1}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.amber.shade900,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (item.authorName != null)
+                                Text(
+                                  item.authorName!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.star_rounded,
+                          color: Colors.amber,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          item.rating.toStringAsFixed(1),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
           ],
         ),
       ),

@@ -5,6 +5,7 @@ import '../../models/reading_item.dart';
 import '../../providers/journal_provider.dart';
 import '../../providers/library_provider.dart';
 import 'item_form_screen.dart';
+import '../../providers/lists_provider.dart';
 
 class ItemDetailScreen extends StatelessWidget {
   final int itemId;
@@ -226,6 +227,8 @@ class ItemDetailScreen extends StatelessWidget {
     }
 
     final item = library.allItems[itemIndex];
+    final listsProvider = context.watch<ListsProvider>();
+    final isFavorite = listsProvider.isItemFavorite(item.id);
     final statusColor = _statusColor(context, item.status);
     final itemEntries =
         journal.allEntries.where((e) => e.itemId == item.id).toList();
@@ -234,6 +237,20 @@ class ItemDetailScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Dettaglio contenuto'),
         actions: [
+          IconButton(
+         tooltip: isFavorite
+             ? 'Rimuovi dai preferiti'
+             : 'Aggiungi ai preferiti',
+         icon: Icon(
+           isFavorite
+               ? Icons.favorite_rounded
+               : Icons.favorite_border_rounded,
+           color: isFavorite ? Colors.red : null,
+         ),
+         onPressed: item.id == null
+             ? null
+             : () => listsProvider.toggleItemFavorite(item.id!),
+       ),
           IconButton(
             tooltip: 'Modifica',
             icon: const Icon(Icons.edit_outlined),

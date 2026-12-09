@@ -6,10 +6,13 @@ import 'providers/journal_provider.dart';
 import 'providers/library_provider.dart';
 import 'providers/lists_provider.dart';
 import 'screens/home_screen.dart';
+import 'database/database_helper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SeedData.seedIfEmpty();
+  await DatabaseHelper.instance.syncGenres();
+  await DatabaseHelper.instance.seedExtraShowcaseData();
 
   runApp(
     MultiProvider(

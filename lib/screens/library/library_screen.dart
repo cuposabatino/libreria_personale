@@ -4,6 +4,8 @@ import '../../models/reading_item.dart';
 import '../../providers/library_provider.dart';
 import 'item_detail_screen.dart';
 import 'item_form_screen.dart';
+import '../../providers/lists_provider.dart';
+import '../../providers/journal_provider.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -36,7 +38,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
-    final items = library.filteredItems;
+    final listsProvider = context.watch<ListsProvider>();
+    final journalProvider = context.watch<JournalProvider>();
+    final kw = library.noteKeyword.trim().toLowerCase();
+
+    final items = library.filteredItems.where((item) {
+      if (library.onlyFavorites && !listsProvider.isItemFavorite(item.id)) {
+        return false;
+      }
+      if (library.selectedListId != null &&
+          !listsProvider.isItemInList(library.selectedListId!, item.id)) {
+        return false;
+      }
+      if (kw.isNotEmpty) {
+        final inItemNotes = item.notes?.toLowerCase().contains(kw) ?? false;
+        final inJournalEntries = journalProvider.allEntries.any(
+          (e) =>
+              e.itemId == item.id &&
+              (e.content.toLowerCase().contains(kw) ||
+                  (e.tags?.toLowerCase().contains(kw) ?? false)),
+        );
+        if (!inItemNotes && !inJournalEntries) return false;
+      }
+      return true;
+    }).toList();
+
+  
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -75,7 +102,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               controller: _searchController,
               onChanged: library.setSearchQuery,
               decoration: InputDecoration(
-                hintText: 'Cerca per titolo, autore o genere...',
+                hintText: 'Cerca per titolo, autore, genere o tipologia...',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: library.searchQuery.isNotEmpty
                     ? IconButton(
@@ -156,7 +183,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
                         itemCount: items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           return _ReadingItemCard(item: items[index]);
                         },
@@ -217,6 +244,8 @@ class _ReadingItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final statusColor = _statusColor(context);
+    final listsProvider = context.watch<ListsProvider>();
+    final isFavorite = listsProvider.isItemFavorite(item.id);
 
     return Card(
       elevation: 0,
@@ -296,36 +325,60 @@ class _ReadingItemCard extends StatelessWidget {
 
               const SizedBox(height: 10),
 
-              // Badge Tipologia, Categoria e Valutazione
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+             // Badge Tipologia, Categoria, Valutazione + Cuore in basso a destra
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  _infoBadge(context, item.type, Icons.category_outlined),
-                  if (item.categoryName != null)
-                    _infoBadge(
-                      context,
-                      item.categoryName!,
-                      Icons.label_outline_rounded,
-                    ),
-                  if (item.rating > 0)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 16,
-                          color: Colors.amber,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          item.rating.toStringAsFixed(1),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                        _infoBadge(context, item.type, Icons.category_outlined),
+                        if (item.categoryName != null)
+                          _infoBadge(
+                            context,
+                            item.categoryName!,
+                            Icons.label_outline_rounded,
                           ),
-                        ),
+                        if (item.rating > 0)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 16,
+                                color: Colors.amber,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                item.rating.toStringAsFixed(1),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
+                    ),
+                  ),
+                  if (item.id != null)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => listsProvider.toggleItemFavorite(item.id!),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: isFavorite
+                              ? Colors.red
+                              : theme.colorScheme.onSurfaceVariant,
+                          size: 22,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -381,17 +434,149 @@ class _ReadingItemCard extends StatelessWidget {
   }
 }
 
-class _FilterBottomSheet extends StatelessWidget {
+class _FilterBottomSheet extends StatefulWidget {
   const _FilterBottomSheet();
+
+  @override
+  State<_FilterBottomSheet> createState() => _FilterBottomSheetState();
+}
+
+class _FilterBottomSheetState extends State<_FilterBottomSheet> {
+  late final TextEditingController _keywordController;
+
+  static const List<String> _types = [
+    'Libro',
+    'Fumetto',
+    'Manga',
+    'Graphic Novel',
+    'Articolo',
+    'Saggio',
+    'Manuale',
+    'Rivista',
+    'Audiolibro',
+    'E-book',
+    'Tesi / Dispensa',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final initialKw = context.read<LibraryProvider>().noteKeyword;
+    _keywordController = TextEditingController(text: initialKw);
+  }
+
+  @override
+  void dispose() {
+    _keywordController.dispose();
+    super.dispose();
+  }
+
+  String _formatDate(DateTime date) {
+    final d = date.day.toString().padLeft(2, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    return '$d/$m/${date.year}';
+  }
+
+  Future<void> _pickDate({required bool isFrom}) async {
+    final library = context.read<LibraryProvider>();
+    final initial = isFrom
+        ? (library.completedFrom ?? DateTime.now())
+        : (library.completedTo ?? library.completedFrom ?? DateTime.now());
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+
+    if (isFrom) {
+      final currentTo = library.completedTo;
+      library.setCompletedPeriod(
+        picked,
+        currentTo != null && currentTo.isBefore(picked) ? picked : currentTo,
+      );
+    } else {
+      final currentFrom = library.completedFrom;
+      library.setCompletedPeriod(
+        currentFrom != null && currentFrom.isAfter(picked)
+            ? picked
+            : currentFrom,
+        picked,
+      );
+    }
+  }
+
+  Widget _buildOptionWithCount(
+    BuildContext context,
+    String label,
+    int count,
+  ) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '$count',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
+    final listsProvider = context.watch<ListsProvider>();
     final theme = Theme.of(context);
-    const types = ['Libro', 'Fumetto', 'Articolo', 'Saggio'];
+
+    final allItems = library.allItems;
+    final favoritesCount =
+        allItems.where((item) => listsProvider.isItemFavorite(item.id)).length;
+
+    final categoryCounts = <int, int>{};
+    final authorCounts = <int, int>{};
+    final typeCounts = <String, int>{};
+
+    for (final item in allItems) {
+      if (item.categoryId != null) {
+        categoryCounts[item.categoryId!] =
+            (categoryCounts[item.categoryId!] ?? 0) + 1;
+      }
+      if (item.authorId != null) {
+        authorCounts[item.authorId!] =
+            (authorCounts[item.authorId!] ?? 0) + 1;
+      }
+      typeCounts[item.type] = (typeCounts[item.type] ?? 0) + 1;
+    }
+
+    const excludedGenres = {'manga', 'basi di dati', 'controlli automatici'};
+    final validGenres = library.categories
+        .where((c) => !excludedGenres.contains(c.name.trim().toLowerCase()))
+        .toList();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        24 + MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +588,7 @@ class _FilterBottomSheet extends StatelessWidget {
                 Text('Filtri avanzati', style: theme.textTheme.titleLarge),
                 TextButton(
                   onPressed: () {
+                    _keywordController.clear();
                     library.clearFilters();
                     Navigator.pop(context);
                   },
@@ -412,22 +598,31 @@ class _FilterBottomSheet extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // Filtro Categoria
+            // Filtro Genere
             DropdownButtonFormField<int?>(
-              value: library.selectedCategoryId,
+              isExpanded: true,
+              initialValue: library.selectedCategoryId,
               decoration: const InputDecoration(
-                labelText: 'Genere / Categoria',
+                labelText: 'Genere',
                 border: OutlineInputBorder(),
               ),
               items: [
-                const DropdownMenuItem<int?>(
+                DropdownMenuItem<int?>(
                   value: null,
-                  child: Text('Tutte le categorie'),
+                  child: _buildOptionWithCount(
+                    context,
+                    'Tutti i generi',
+                    allItems.length,
+                  ),
                 ),
-                ...library.categories.map(
+                ...validGenres.map(
                   (c) => DropdownMenuItem<int?>(
                     value: c.id,
-                    child: Text(c.name),
+                    child: _buildOptionWithCount(
+                      context,
+                      c.name,
+                      c.id != null ? (categoryCounts[c.id!] ?? 0) : 0,
+                    ),
                   ),
                 ),
               ],
@@ -437,20 +632,29 @@ class _FilterBottomSheet extends StatelessWidget {
 
             // Filtro Autore
             DropdownButtonFormField<int?>(
-              value: library.selectedAuthorId,
+              isExpanded: true,
+              initialValue: library.selectedAuthorId,
               decoration: const InputDecoration(
                 labelText: 'Autore',
                 border: OutlineInputBorder(),
               ),
               items: [
-                const DropdownMenuItem<int?>(
+                DropdownMenuItem<int?>(
                   value: null,
-                  child: Text('Tutti gli autori'),
+                  child: _buildOptionWithCount(
+                    context,
+                    'Tutti gli autori',
+                    allItems.length,
+                  ),
                 ),
                 ...library.authors.map(
                   (a) => DropdownMenuItem<int?>(
                     value: a.id,
-                    child: Text(a.name),
+                    child: _buildOptionWithCount(
+                      context,
+                      a.name,
+                      a.id != null ? (authorCounts[a.id!] ?? 0) : 0,
+                    ),
                   ),
                 ),
               ],
@@ -460,21 +664,232 @@ class _FilterBottomSheet extends StatelessWidget {
 
             // Filtro Tipologia
             DropdownButtonFormField<String?>(
-              value: library.selectedType,
+              isExpanded: true,
+              initialValue: library.selectedType,
               decoration: const InputDecoration(
                 labelText: 'Tipologia',
                 border: OutlineInputBorder(),
               ),
               items: [
-                const DropdownMenuItem<String?>(
+                DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('Tutte le tipologie'),
+                  child: _buildOptionWithCount(
+                    context,
+                    'Tutte le tipologie',
+                    allItems.length,
+                  ),
                 ),
-                ...types.map(
-                  (t) => DropdownMenuItem<String?>(value: t, child: Text(t)),
+                ..._types.map(
+                  (t) => DropdownMenuItem<String?>(
+                    value: t,
+                    child: _buildOptionWithCount(
+                      context,
+                      t,
+                      typeCounts[t] ?? 0,
+                    ),
+                  ),
                 ),
               ],
               onChanged: library.setTypeFilter,
+            ),
+            const SizedBox(height: 14),
+
+            // 1. Box: Contenuti presenti in una determinata lista
+            DropdownButtonFormField<int?>(
+              isExpanded: true,
+              initialValue: listsProvider.lists.any((l) => l.id == library.selectedListId)
+                  ? library.selectedListId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Presente nella lista',
+                prefixIcon: Icon(Icons.bookmarks_outlined),
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                DropdownMenuItem<int?>(
+                  value: null,
+                  child: _buildOptionWithCount(
+                    context,
+                    'Qualsiasi lista',
+                    allItems.length,
+                  ),
+                ),
+                ...listsProvider.lists
+                    .where((l) => l.id != null)
+                    .map(
+                      (l) => DropdownMenuItem<int?>(
+                        value: l.id,
+                        child: _buildOptionWithCount(
+                          context,
+                          l.name,
+                          listsProvider.countItemsInList(l.id!),
+                        ),
+                      ),
+                    ),
+              ],
+              onChanged: library.setListFilter,
+            ),
+            const SizedBox(height: 14),
+
+            // 2. Box: Note o citazioni per parola chiave
+            TextField(
+              controller: _keywordController,
+              onChanged: library.setNoteKeyword,
+              decoration: InputDecoration(
+                labelText: 'Note o citazioni (parola chiave)',
+                hintText: 'Es. filosofia, finale, esame...',
+                prefixIcon: const Icon(Icons.format_quote_outlined),
+                suffixIcon: _keywordController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded),
+                        onPressed: () {
+                          _keywordController.clear();
+                          library.setNoteKeyword('');
+                        },
+                      )
+                    : null,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 3. Box: Letture completate in un certo periodo
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: (library.completedFrom != null ||
+                        library.completedTo != null)
+                    ? theme.colorScheme.primary.withValues(alpha: 0.06)
+                    : theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: (library.completedFrom != null ||
+                          library.completedTo != null)
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outline,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.event_available_outlined,
+                        size: 20,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Letture completate nel periodo',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (library.completedFrom != null ||
+                          library.completedTo != null)
+                        GestureDetector(
+                          onTap: () => library.setCompletedPeriod(null, null),
+                          child: Text(
+                            'Pulisci',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickDate(isFrom: true),
+                          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                          label: Text(
+                            library.completedFrom != null
+                                ? 'Dal ${_formatDate(library.completedFrom!)}'
+                                : 'Dal...',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickDate(isFrom: false),
+                          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                          label: Text(
+                            library.completedTo != null
+                                ? 'Al ${_formatDate(library.completedTo!)}'
+                                : 'Al...',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Box filtro Preferiti
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => library.setOnlyFavorites(!library.onlyFavorites),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: library.onlyFavorites
+                      ? Colors.red.withValues(alpha: 0.08)
+                      : theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: library.onlyFavorites
+                        ? Colors.redAccent
+                        : theme.colorScheme.outline,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Icon(
+                      library.onlyFavorites
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: library.onlyFavorites
+                          ? Colors.red
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'È tra i preferiti?',
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: library.onlyFavorites
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '$favoritesCount',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 16),
 

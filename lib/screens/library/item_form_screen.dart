@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:sqflite/sqflite.dart';
+import '../../database/database_helper.dart';
 import '../../models/author.dart';
 import '../../models/category.dart';
 import '../../models/reading_item.dart';
 import '../../providers/library_provider.dart';
+import '../../providers/lists_provider.dart';
 
 class ItemFormScreen extends StatefulWidget {
   final ReadingItem? itemToEdit;
@@ -28,8 +31,22 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
   String _selectedType = 'Libro';
   String _selectedStatus = 'Da leggere';
   double _rating = 0.0;
+  bool _isFavorite = false;
 
-  static const List<String> _types = ['Libro', 'Fumetto', 'Articolo', 'Saggio'];
+  static const String _favoritesListName = 'Preferiti di sempre';
+  static const List<String> _types = [
+  'Libro',
+  'Fumetto',
+  'Manga',
+  'Graphic Novel',
+  'Articolo',
+  'Saggio',
+  'Manuale',
+  'Rivista',
+  'Audiolibro',
+  'E-book',
+  'Tesi / Dispensa',
+];
   static const List<String> _statuses = ['Da leggere', 'In lettura', 'Letto'];
 
   bool get _isEditing => widget.itemToEdit != null;
@@ -55,6 +72,75 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     _selectedType = item?.type ?? 'Libro';
     _selectedStatus = item?.status ?? 'Da leggere';
     _rating = item?.rating ?? 0.0;
+
+    if (item?.id != null) {
+      _loadInitialFavoriteState(item!.id!);
+    }
+  }
+
+  Future<void> _loadInitialFavoriteState(int itemId) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.rawQuery('''
+      SELECT 1
+      FROM list_items li
+      INNER JOIN reading_lists rl ON li.list_id = rl.id
+      WHERE li.item_id = ? AND LOWER(rl.name) = LOWER(?)
+      LIMIT 1
+    ''', [itemId, _favoritesListName]);
+
+    if (mounted && rows.isNotEmpty) {
+      setState(() => _isFavorite = true);
+    }
+  }
+
+  Future<void> _syncFavoriteList(int itemId, bool shouldBeFavorite) async {
+    final db = await DatabaseHelper.instance.database;
+
+    // Cerca la lista "Preferiti di sempre"
+    final listRows = await db.query(
+      'reading_lists',
+      where: 'LOWER(name) = LOWER(?)',
+      whereArgs: [_favoritesListName],
+      limit: 1,
+    );
+
+    int? favoritesListId;
+    if (listRows.isNotEmpty) {
+      favoritesListId = listRows.first['id'] as int;
+    } else if (shouldBeFavorite) {
+      // Se non esiste ancora nel DB, la crea automaticamente
+      favoritesListId = await db.insert('reading_lists', {
+        'name': _favoritesListName,
+        'description': 'I libri e i contenuti che hai amato di più',
+        'status': 'Attiva',
+      });
+    }
+
+    if (favoritesListId == null) return;
+
+    if (shouldBeFavorite) {
+      final posRows = await db.rawQuery(
+        'SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM list_items WHERE list_id = ?',
+        [favoritesListId],
+      );
+      final nextPos = (posRows.first['next_pos'] as int?) ?? 0;
+
+      await db.insert(
+        'list_items',
+        {
+          'list_id': favoritesListId,
+          'item_id': itemId,
+          'position': nextPos,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    } else {
+      await db.delete(
+        'list_items',
+        where: 'list_id = ? AND item_id = ?',
+        whereArgs: [favoritesListId, itemId],
+      );
+    }
   }
 
   @override
@@ -78,6 +164,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final library = context.read<LibraryProvider>();
+    final listsProvider = context.read<ListsProvider>();
     final totalPages = int.tryParse(_totalPagesController.text.trim()) ?? 0;
     var currentPage = int.tryParse(_currentPageController.text.trim()) ?? 0;
 
@@ -109,11 +196,16 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       completedAt: completedAt,
     );
 
+    int savedItemId;
     if (_isEditing) {
       await library.updateItem(item);
+      savedItemId = item.id!;
     } else {
-      await library.addItem(item);
+      savedItemId = await library.addItem(item);
     }
+
+    await _syncFavoriteList(savedItemId, _isFavorite);
+    await listsProvider.loadLists();
 
     if (mounted) {
       Navigator.pop(
@@ -166,13 +258,13 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Nuova categoria'),
+        title: const Text('Nuovo genere'),
         content: TextField(
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
-            labelText: 'Nome genere / categoria',
+            labelText: 'Nome genere',
             border: OutlineInputBorder(),
           ),
         ),
@@ -241,7 +333,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int?>(
-                    value: _selectedAuthorId,
+                    initialValue: _selectedAuthorId,
                     decoration: const InputDecoration(
                       labelText: 'Autore',
                       border: OutlineInputBorder(),
@@ -277,16 +369,16 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int?>(
-                    value: _selectedCategoryId,
+                    initialValue: _selectedCategoryId,
                     decoration: const InputDecoration(
-                      labelText: 'Genere / Categoria',
+                      labelText: 'Genere',
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.label_outline_rounded),
                     ),
                     items: [
                       const DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('Nessuna categoria'),
+                        child: Text('Nessun genere'),
                       ),
                       ...library.categories.map(
                         (c) => DropdownMenuItem<int?>(
@@ -314,7 +406,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                 Expanded(
                   flex: 3,
                   child: DropdownButtonFormField<String>(
-                    value: _selectedType,
+                    initialValue: _selectedType,
                     decoration: const InputDecoration(
                       labelText: 'Tipologia',
                       border: OutlineInputBorder(),
@@ -345,7 +437,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
 
             // Stato di lettura
             DropdownButtonFormField<String>(
-              value: _selectedStatus,
+              initialValue: _selectedStatus,
               decoration: const InputDecoration(
                 labelText: 'Stato di lettura',
                 border: OutlineInputBorder(),
@@ -388,6 +480,64 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+
+            // Box Preferiti con cuore
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _isFavorite = !_isFavorite),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: _isFavorite
+                      ? Colors.red.withValues(alpha: 0.08)
+                      : theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _isFavorite
+                        ? Colors.redAccent
+                        : theme.colorScheme.outline,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Preferiti',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Aggiungi automaticamente a "$_favoritesListName"',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => _isFavorite = !_isFavorite),
+                      icon: Icon(
+                        _isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        color: _isFavorite
+                            ? Colors.red
+                            : theme.colorScheme.onSurfaceVariant,
+                        size: 28,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 20),
 

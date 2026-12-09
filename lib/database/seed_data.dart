@@ -121,7 +121,7 @@ class SeedData {
         'completed_at': '2026-05-03',
       });
 
-      final itemFattoria = await txn.insert('items', {
+      await txn.insert('items', {
         'title': 'La fattoria degli animali',
         'author_id': orwellId,
         'category_id': distopiaId,

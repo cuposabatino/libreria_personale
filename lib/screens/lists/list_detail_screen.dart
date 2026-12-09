@@ -67,14 +67,16 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
   Future<void> _openAddItemsSheet() async {
     final db = await DatabaseHelper.instance.database;
     final rows = await db.rawQuery('''
-  SELECT i.*, a.name AS author_name, c.name AS category_name
-  FROM items i
-  LEFT JOIN authors a ON i.author_id = a.id
-  LEFT JOIN categories c ON i.category_id = c.id
-  ORDER BY i.title ASC
-''');
-final allLibraryItems =
-    rows.map((row) => ReadingItem.fromMap(row)).toList();
+      SELECT i.*, a.name AS author_name, c.name AS category_name
+      FROM items i
+      LEFT JOIN authors a ON i.author_id = a.id
+      LEFT JOIN categories c ON i.category_id = c.id
+      ORDER BY i.title ASC
+    ''');
+    if (!mounted) return;
+
+    final allLibraryItems =
+        rows.map((row) => ReadingItem.fromMap(row)).toList();
     final existingIds = _items.map((e) => e.id).whereType<int>().toSet();
     final availableItems = allLibraryItems
         .where((item) => item.id != null && !existingIds.contains(item.id))
@@ -182,6 +184,7 @@ final allLibraryItems =
       },
     );
   }
+
 
   @override
   Widget build(BuildContext context) {

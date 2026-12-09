@@ -64,6 +64,19 @@ class _JournalScreenState extends State<JournalScreen>
     return isoDate;
   }
 
+
+  Color _entryTypeColor(String entryType) {
+    switch (entryType) {
+      case 'Citazione':
+        return Colors.deepPurple;
+      case 'Recensione':
+        return Colors.teal;
+      case 'Nota':
+      default:
+        return Colors.amber.shade800;
+    }
+  }
+
   // =========================================================
   // DIALOG NUOVA / MODIFICA SESSIONE DI LETTURA
   // =========================================================
@@ -331,7 +344,8 @@ class _JournalScreenState extends State<JournalScreen>
   // DIALOG NUOVA / MODIFICA NOTA, CITAZIONE O RECENSIONE
   // =========================================================
 
-  Future<void> _showEntryDialog({Entry? existingEntry}) async {
+
+Future<void> _showEntryDialog({Entry? existingEntry}) async {
     final items = await _fetchAllItems();
     if (!mounted) return;
 
@@ -355,6 +369,14 @@ class _JournalScreenState extends State<JournalScreen>
             )
             .id!;
     String entryType = existingEntry?.entryType ?? 'Nota';
+
+    final initialItem = items.firstWhere(
+      (i) => i.id == selectedItemId,
+      orElse: () => items.first,
+    );
+    String reviewStatus =
+        initialItem.status == 'Letto' ? 'Completata' : 'In corso';
+
     final contentController =
         TextEditingController(text: existingEntry?.content ?? '');
     final pageController = TextEditingController(
@@ -365,6 +387,7 @@ class _JournalScreenState extends State<JournalScreen>
     bool isFavorite = existingEntry?.isFavorite ?? false;
 
     const entryTypes = ['Nota', 'Citazione', 'Recensione'];
+    const reviewStatuses = ['In corso', 'Completata'];
 
     await showDialog<void>(
       context: context,
@@ -406,7 +429,16 @@ class _JournalScreenState extends State<JournalScreen>
                             ? null
                             : (val) {
                                 if (val != null) {
-                                  setDialogState(() => selectedItemId = val);
+                                  final pickedItem = items.firstWhere(
+                                    (i) => i.id == val,
+                                    orElse: () => items.first,
+                                  );
+                                  setDialogState(() {
+                                    selectedItemId = val;
+                                    reviewStatus = pickedItem.status == 'Letto'
+                                        ? 'Completata'
+                                        : 'In corso';
+                                  });
                                 }
                               },
                       ),
@@ -433,6 +465,30 @@ class _JournalScreenState extends State<JournalScreen>
                           }
                         },
                       ),
+                      if (entryType == 'Recensione') ...[
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: reviewStatus,
+                          decoration: const InputDecoration(
+                            labelText: 'Stato',
+                            prefixIcon: Icon(Icons.flag_outlined),
+                            border: OutlineInputBorder(),
+                          ),
+                          items: reviewStatuses
+                              .map(
+                                (s) => DropdownMenuItem(
+                                  value: s,
+                                  child: Text(s),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() => reviewStatus = val);
+                            }
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: contentController,
@@ -499,6 +555,7 @@ class _JournalScreenState extends State<JournalScreen>
                     if (!formKey.currentState!.validate()) return;
 
                     final journalProv = context.read<JournalProvider>();
+                    final libraryProv = context.read<LibraryProvider>();
                     final pageNum = int.tryParse(pageController.text.trim());
                     final tags = tagsController.text.trim();
 
@@ -519,6 +576,28 @@ class _JournalScreenState extends State<JournalScreen>
                       await journalProv.updateEntry(entry);
                     }
 
+                    // Se è una Recensione, sincronizza lo stato del libro in Libreria
+                    if (entryType == 'Recensione') {
+                      final targetItem = items.firstWhere(
+                        (i) => i.id == selectedItemId,
+                        orElse: () => items.first,
+                      );
+                      final isCompleted = reviewStatus == 'Completata';
+                      final newStatus =
+                          isCompleted ? 'Letto' : 'In lettura';
+                      final updatedItem = targetItem.copyWith(
+                        status: newStatus,
+                        currentPage:
+                            isCompleted && targetItem.totalPages > 0
+                                ? targetItem.totalPages
+                                : targetItem.currentPage,
+                        completedAt: isCompleted
+                            ? (targetItem.completedAt ?? _todayIso())
+                            : null,
+                      );
+                      await libraryProv.updateItem(updatedItem);
+                    }
+
                     if (dialogContext.mounted) {
                       Navigator.pop(dialogContext);
                     }
@@ -532,6 +611,9 @@ class _JournalScreenState extends State<JournalScreen>
       },
     );
   }
+
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -687,11 +769,7 @@ class _JournalScreenState extends State<JournalScreen>
                         icon: Icons.calendar_today_outlined,
                         label: _formatDate(session.date),
                       ),
-                      if (session.pagesRead > 0)
-                        _InfoBadge(
-                          icon: Icons.menu_book_outlined,
-                          label: '${session.pagesRead} pag.',
-                        ),
+                
                       if (session.durationMinutes > 0)
                         _InfoBadge(
                           icon: Icons.schedule_outlined,
@@ -817,6 +895,11 @@ class _JournalScreenState extends State<JournalScreen>
                   itemBuilder: (context, index) {
                     final entry = entries[index];
                     final isQuote = entry.entryType == 'Citazione';
+                    final typeColor = _entryTypeColor(entry.entryType);
+                    final libraryItems = context.watch<LibraryProvider>().allItems;
+                    final linkedItem = libraryItems.where((i) => i.id == entry.itemId);
+                    final isReviewCompleted = linkedItem.isNotEmpty &&
+                        linkedItem.first.status == 'Letto';
 
                     return Card(
                       margin: EdgeInsets.zero,
@@ -845,9 +928,51 @@ class _JournalScreenState extends State<JournalScreen>
                               Row(
                                 children: [
                                   Chip(
-                                    label: Text(entry.entryType),
+                                    label: Text(
+                                      entry.entryType,
+                                      style: TextStyle(
+                                        color: typeColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    backgroundColor:
+                                        typeColor.withValues(alpha: 0.12),
+                                    side: BorderSide(
+                                      color: typeColor,
+                                      width: 1.2,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
+                                  if (entry.entryType == 'Recensione') ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (isReviewCompleted
+                                                ? Colors.green
+                                                : Colors.orange)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        isReviewCompleted
+                                            ? 'Completata'
+                                            : 'In corso',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: isReviewCompleted
+                                                  ? Colors.green
+                                                  : Colors.orange,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(

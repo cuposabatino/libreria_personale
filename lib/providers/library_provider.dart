@@ -11,6 +11,13 @@ class LibraryProvider extends ChangeNotifier {
   List<Author> _authors = [];
   List<Category> _categories = [];
   bool _isLoading = false;
+  bool _onlyFavorites = false;
+  bool get onlyFavorites => _onlyFavorites;
+
+  void setOnlyFavorites(bool value) {
+    _onlyFavorites = value;
+    notifyListeners();
+  }
 
   // Stato ricerca, filtri e ordinamento
   String _searchQuery = '';
@@ -20,12 +27,20 @@ class LibraryProvider extends ChangeNotifier {
   String? _selectedType; // 'Libro', 'Fumetto', 'Articolo', 'Saggio'
   double _minRating = 0.0;
   String _sortBy = 'recent'; // 'recent', 'title', 'rating'
+  int? _selectedListId;
+  String _noteKeyword = '';
+  DateTime? _completedFrom;
+  DateTime? _completedTo;
 
   // Getter base
   bool get isLoading => _isLoading;
   List<ReadingItem> get allItems => List.unmodifiable(_items);
   List<Author> get authors => List.unmodifiable(_authors);
   List<Category> get categories => List.unmodifiable(_categories);
+  int? get selectedListId => _selectedListId;
+  String get noteKeyword => _noteKeyword;
+  DateTime? get completedFrom => _completedFrom;
+  DateTime? get completedTo => _completedTo;
 
   // Getter filtri attivi
   String get searchQuery => _searchQuery;
@@ -36,63 +51,134 @@ class LibraryProvider extends ChangeNotifier {
   double get minRating => _minRating;
   String get sortBy => _sortBy;
 
+  void setListFilter(int? listId) {
+    _selectedListId = listId;
+    notifyListeners();
+  }
+
+  void setNoteKeyword(String value) {
+    _noteKeyword = value;
+    notifyListeners();
+  }
+
+  void setCompletedPeriod(DateTime? from, DateTime? to) {
+    _completedFrom = from;
+    _completedTo = to;
+    notifyListeners();
+  }
+
   bool get hasActiveFilters =>
       _selectedStatus != null ||
       _selectedCategoryId != null ||
       _selectedAuthorId != null ||
       _selectedType != null ||
-      _minRating > 0.0;
+      _minRating > 0.0 ||
+      _onlyFavorites || 
+      _selectedListId != null ||
+      _noteKeyword.trim().isNotEmpty ||
+      _completedFrom != null ||
+      _completedTo != null;
 
   /// Restituisce la lista filtrata e ordinata in tempo reale
-  List<ReadingItem> get filteredItems {
-    final query = _searchQuery.trim().toLowerCase();
 
-    final list = _items.where((item) {
-      if (query.isNotEmpty) {
-        final matchTitle = item.title.toLowerCase().contains(query);
-        final matchAuthor =
-            (item.authorName ?? '').toLowerCase().contains(query);
-        final matchCategory =
-            (item.categoryName ?? '').toLowerCase().contains(query);
-        if (!matchTitle && !matchAuthor && !matchCategory) return false;
+List<ReadingItem> get filteredItems {
+    final q = _searchQuery.trim().toLowerCase();
+
+    final result = _items.where((item) {
+      final matchesSearch = q.isEmpty ||
+          item.title.toLowerCase().contains(q) ||
+          (item.authorName?.toLowerCase().contains(q) ?? false) ||
+          (item.categoryName?.toLowerCase().contains(q) ?? false) ||
+          item.type.toLowerCase().contains(q);
+
+      final matchesStatus =
+          _selectedStatus == null || item.status == _selectedStatus;
+
+      final matchesCategory =
+          _selectedCategoryId == null || item.categoryId == _selectedCategoryId;
+
+      final matchesAuthor =
+          _selectedAuthorId == null || item.authorId == _selectedAuthorId;
+
+      final matchesType =
+          _selectedType == null || item.type == _selectedType;
+
+      final matchesRating = item.rating >= _minRating;
+
+      bool matchesCompletedPeriod = true;
+      if (_completedFrom != null || _completedTo != null) {
+        if (item.status != 'Letto' ||
+            item.completedAt == null ||
+            item.completedAt!.trim().isEmpty) {
+          matchesCompletedPeriod = false;
+        } else {
+          final parsed = DateTime.tryParse(item.completedAt!.trim());
+          if (parsed == null) {
+            matchesCompletedPeriod = false;
+          } else {
+            final itemDate = DateTime(parsed.year, parsed.month, parsed.day);
+            if (_completedFrom != null) {
+              final fromDate = DateTime(
+                _completedFrom!.year,
+                _completedFrom!.month,
+                _completedFrom!.day,
+              );
+              if (itemDate.isBefore(fromDate)) matchesCompletedPeriod = false;
+            }
+            if (_completedTo != null) {
+              final toDate = DateTime(
+                _completedTo!.year,
+                _completedTo!.month,
+                _completedTo!.day,
+              );
+              if (itemDate.isAfter(toDate)) matchesCompletedPeriod = false;
+            }
+          }
+        }
       }
 
-      if (_selectedStatus != null && item.status != _selectedStatus) {
-        return false;
-      }
-      if (_selectedCategoryId != null &&
-          item.categoryId != _selectedCategoryId) {
-        return false;
-      }
-      if (_selectedAuthorId != null && item.authorId != _selectedAuthorId) {
-        return false;
-      }
-      if (_selectedType != null && item.type != _selectedType) {
-        return false;
-      }
-      if (item.rating < _minRating) {
-        return false;
-      }
-
-      return true;
+      return matchesSearch &&
+          matchesStatus &&
+          matchesCategory &&
+          matchesAuthor &&
+          matchesType &&
+          matchesRating &&
+          matchesCompletedPeriod;
     }).toList();
+
+    int statusPriority(String status) {
+      switch (status) {
+        case 'In lettura':
+          return 0; // In alto
+        case 'Da leggere':
+          return 1; // Al centro
+        case 'Letto':
+        default:
+          return 2; // In basso
+      }
+    }
 
     switch (_sortBy) {
       case 'title':
-        list.sort(
+        result.sort(
           (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
         );
         break;
       case 'rating':
-        list.sort((a, b) => b.rating.compareTo(a.rating));
+        result.sort((a, b) => b.rating.compareTo(a.rating));
         break;
       case 'recent':
       default:
-        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        result.sort((a, b) {
+          final statusCmp =
+              statusPriority(a.status).compareTo(statusPriority(b.status));
+          if (statusCmp != 0) return statusCmp;
+          return (b.id ?? 0).compareTo(a.id ?? 0);
+        });
         break;
     }
 
-    return list;
+    return result;
   }
 
   // =========================================================
@@ -114,6 +200,7 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   Future<void> loadItems({bool notify = true}) async {
+    await _dbHelper.syncGenres();
     final db = await _dbHelper.database;
     final rows = await db.rawQuery('''
       SELECT 
@@ -290,6 +377,11 @@ class LibraryProvider extends ChangeNotifier {
     _selectedAuthorId = null;
     _selectedType = null;
     _minRating = 0.0;
+    _onlyFavorites = false;
+    _selectedListId = null;
+    _noteKeyword = '';
+    _completedFrom = null;
+    _completedTo = null;
     notifyListeners();
   }
 }
