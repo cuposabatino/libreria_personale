@@ -1,4 +1,4 @@
-# 📚 Personal Library & Reading Journal
+# 📚 Personal Library & Reading Journal App
 
 Applicazione mobile multipiattaforma sviluppata in **Flutter** e **Dart** per la gestione personalizzata della propria libreria digitale e il monitoraggio delle abitudini di lettura (*Reading Journal*), con persistenza locale relazionale su **SQLite** e arricchimento metadati tramite **REST API**.
 
@@ -96,26 +96,3 @@ La persistenza locale è gestita tramite **`sqflite`** con integrità referenzia
 * **Internazionalizzazione:** `intl` (formattazione date e localizzazione)
 
 ---
-
-## 🚀 Installazione ed Esecuzione
-
-### Prerequisiti
-* **Flutter SDK** installato e configurato (`flutter doctor` senza errori).
-* Un emulatore Android/iOS attivo oppure un dispositivo fisico collegato.
-
-### Passaggi per l'avvio
-1. **Clonare la repository:**
-   ```bash
-   git clone <URL_DELLA_REPOSITORY>
-   cd personal_library
-   ```
-2. **Installare le dipendenze:**
-   ```bash
-   flutter pub get
-   ```
-3. **Avviare l'applicazione:**
-   ```bash
-   flutter run
-   ```
-
-*(Nota: al primo avvio l'applicazione inizializza automaticamente il database SQLite locale e carica un set dimostrativo di opere, liste e sessioni di lettura per consentire un test immediato di tutte le funzionalità).*
